@@ -1,88 +1,69 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import { Menu } from 'lucide-react'
 import { AuthProvider, useAuth } from './AuthContext'
 import { LoginScreen } from './LoginScreen'
+import { Sidebar, type ViewKey } from './Sidebar'
 import { AquisicaoPanel } from './AquisicaoPanel'
 import { VendasPanel } from './VendasPanel'
 import { DespesasPanel } from './DespesasPanel'
 import { PesagemEstoquePanel } from './PesagemEstoquePanel'
-import { RelatoriosPanel } from './RelatoriosPanel'
+import type { ReportTab } from './RelatoriosPanel'
 import { FazendasPanel } from './FazendasPanel'
 import { UsuariosPanel } from './UsuariosPanel'
 import { MinhaContaPanel } from './MinhaContaPanel'
 
-type TopTab = 'lancamentos' | 'relatorios' | 'fazendas' | 'usuarios' | 'conta'
-type LancamentoTab = 'aquisicao' | 'despesas' | 'vendas' | 'pesagem'
+// Carregado sob demanda: isola o recharts (lib de gráficos) do bundle inicial da tela de login.
+const RelatoriosPanel = lazy(() => import('./RelatoriosPanel').then((m) => ({ default: m.RelatoriosPanel })))
 
 function Shell() {
   const { profile, signOut } = useAuth()
-  const [topTab, setTopTab] = useState<TopTab>('lancamentos')
-  const [lancamentoTab, setLancamentoTab] = useState<LancamentoTab>('aquisicao')
+  const [view, setView] = useState<ViewKey>('lanc-aquisicao')
+  const [sidebarOpen, setSidebarOpen] = useState(false)
 
   if (!profile) return null
   const isAdmin = profile.role === 'admin'
 
+  function navigate(next: ViewKey) {
+    setView(next)
+    setSidebarOpen(false)
+  }
+
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <span className="app-title">Gestão de Fazenda</span>
-        <div className="app-header-user">
-          <span>{profile.username}</span>
-          <button className="btn-link" onClick={() => signOut()}>
-            Sair
-          </button>
-        </div>
-      </header>
+      <Sidebar
+        activeView={view}
+        onNavigate={navigate}
+        isAdmin={isAdmin}
+        username={profile.username}
+        onSignOut={() => signOut()}
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+      />
+      {sidebarOpen && <div className="sidebar-overlay" onClick={() => setSidebarOpen(false)} />}
 
-      <nav className="top-nav">
-        <button className={topTab === 'lancamentos' ? 'active' : ''} onClick={() => setTopTab('lancamentos')}>
-          Lançamentos
-        </button>
-        <button className={topTab === 'relatorios' ? 'active' : ''} onClick={() => setTopTab('relatorios')}>
-          Relatórios
-        </button>
-        {isAdmin && (
-          <button className={topTab === 'fazendas' ? 'active' : ''} onClick={() => setTopTab('fazendas')}>
-            Fazendas
+      <div className="app-content-wrap">
+        <header className="content-header">
+          <button className="hamburger-btn" aria-label="Abrir menu" onClick={() => setSidebarOpen(true)}>
+            <Menu size={22} />
           </button>
-        )}
-        {isAdmin && (
-          <button className={topTab === 'usuarios' ? 'active' : ''} onClick={() => setTopTab('usuarios')}>
-            Usuários
-          </button>
-        )}
-        <button className={topTab === 'conta' ? 'active' : ''} onClick={() => setTopTab('conta')}>
-          Minha conta
-        </button>
-      </nav>
+          <span className="content-header-title">Gestão de Fazenda</span>
+        </header>
 
-      <main className="app-main">
-        {topTab === 'lancamentos' && (
-          <>
-            <nav className="sub-nav">
-              <button className={lancamentoTab === 'aquisicao' ? 'active' : ''} onClick={() => setLancamentoTab('aquisicao')}>
-                Aquisição
-              </button>
-              <button className={lancamentoTab === 'despesas' ? 'active' : ''} onClick={() => setLancamentoTab('despesas')}>
-                Despesas
-              </button>
-              <button className={lancamentoTab === 'vendas' ? 'active' : ''} onClick={() => setLancamentoTab('vendas')}>
-                Vendas
-              </button>
-              <button className={lancamentoTab === 'pesagem' ? 'active' : ''} onClick={() => setLancamentoTab('pesagem')}>
-                Pesagem de estoque
-              </button>
-            </nav>
-            {lancamentoTab === 'aquisicao' && <AquisicaoPanel />}
-            {lancamentoTab === 'despesas' && <DespesasPanel />}
-            {lancamentoTab === 'vendas' && <VendasPanel />}
-            {lancamentoTab === 'pesagem' && <PesagemEstoquePanel />}
-          </>
-        )}
-        {topTab === 'relatorios' && <RelatoriosPanel />}
-        {topTab === 'fazendas' && isAdmin && <FazendasPanel />}
-        {topTab === 'usuarios' && isAdmin && <UsuariosPanel />}
-        {topTab === 'conta' && <MinhaContaPanel />}
-      </main>
+        <main className="app-main">
+          {view === 'lanc-aquisicao' && <AquisicaoPanel />}
+          {view === 'lanc-despesas' && <DespesasPanel />}
+          {view === 'lanc-vendas' && <VendasPanel />}
+          {view === 'lanc-pesagem' && <PesagemEstoquePanel />}
+          {view.startsWith('rel-') && (
+            <Suspense fallback={<p className="hint">Carregando relatórios…</p>}>
+              <RelatoriosPanel tab={view.slice(4) as ReportTab} />
+            </Suspense>
+          )}
+          {view === 'fazendas' && isAdmin && <FazendasPanel />}
+          {view === 'usuarios' && isAdmin && <UsuariosPanel />}
+          {view === 'conta' && <MinhaContaPanel />}
+        </main>
+      </div>
     </div>
   )
 }

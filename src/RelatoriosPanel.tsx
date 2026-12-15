@@ -1,7 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
 import { supabase } from './supabase'
 import { useAccessibleFarms } from './useAccessibleFarms'
 import { formatCurrency, formatDate, formatDays, formatNumber } from './format'
+import { CATEGORICAL_COLORS, CHART_BRAND, CHART_INK, groupMonthly } from './chartTheme'
 import {
   latestStockWeighingsByFarm,
   stockWeightSummary,
@@ -10,7 +24,7 @@ import {
   type WeightRange,
 } from './calculations'
 
-type ReportTab = 'estoque' | 'despesas' | 'vendas' | 'entradas'
+export type ReportTab = 'estoque' | 'despesas' | 'vendas' | 'entradas'
 
 type ExpenseRow = {
   id: string
@@ -54,8 +68,23 @@ function categoryName(value: ExpenseRow['expense_categories']): string | null {
   return Array.isArray(value) ? value[0]?.name ?? null : value.name
 }
 
-export function RelatoriosPanel() {
-  const [tab, setTab] = useState<ReportTab>('estoque')
+const CHART_TOOLTIP_STYLE = {
+  fontSize: 13,
+  borderRadius: 10,
+  border: '1px solid #e7e7e7',
+  boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
+}
+
+function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="form-card chart-card">
+      <h3>{title}</h3>
+      {children}
+    </div>
+  )
+}
+
+export function RelatoriosPanel({ tab }: { tab: ReportTab }) {
   const { farms, loading: farmsLoading } = useAccessibleFarms()
   const [farmId, setFarmId] = useState<string>('all')
   const [dateFrom, setDateFrom] = useState('')
@@ -64,24 +93,16 @@ export function RelatoriosPanel() {
   const farmIds = useMemo(() => farms.map((f) => f.id), [farms])
   const selectedFarmIds = farmId === 'all' ? farmIds : [farmId]
 
+  const TAB_TITLES: Record<ReportTab, string> = {
+    estoque: 'Estoque',
+    despesas: 'Despesas destrinchadas',
+    vendas: 'Vendas destrinchadas',
+    entradas: 'Entradas destrinchadas',
+  }
+
   return (
     <section className="panel">
-      <h2>Relatórios</h2>
-
-      <nav className="sub-nav">
-        <button className={tab === 'estoque' ? 'active' : ''} onClick={() => setTab('estoque')}>
-          Estoque
-        </button>
-        <button className={tab === 'despesas' ? 'active' : ''} onClick={() => setTab('despesas')}>
-          Despesas destrinchadas
-        </button>
-        <button className={tab === 'vendas' ? 'active' : ''} onClick={() => setTab('vendas')}>
-          Vendas destrinchadas
-        </button>
-        <button className={tab === 'entradas' ? 'active' : ''} onClick={() => setTab('entradas')}>
-          Entradas destrinchadas
-        </button>
-      </nav>
+      <h2>Relatórios · {TAB_TITLES[tab]}</h2>
 
       <div className="form-card" style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
         <label className="field" style={{ minWidth: 180, marginBottom: 0 }}>
@@ -201,6 +222,8 @@ function EstoqueTab({ farmIds, dateFrom, dateTo }: TabProps) {
     return <p className="hint">Nenhuma pesagem de estoque lançada ainda para esse filtro.</p>
   }
 
+  const showDirectLabels = summary.length <= 4
+
   return (
     <div>
       <div className="summary-cards">
@@ -216,6 +239,46 @@ function EstoqueTab({ farmIds, dateFrom, dateTo }: TabProps) {
           <div className="value">{formatCurrency(totalValue)}</div>
           <div className="label">Valor total de arrobas</div>
         </div>
+      </div>
+
+      <div className="chart-grid">
+        <ChartCard title="Animais por categoria de peso">
+          <ResponsiveContainer width="100%" height={260}>
+            <BarChart data={summary} barCategoryGap="24%">
+              <CartesianGrid vertical={false} stroke={CHART_INK.grid} />
+              <XAxis dataKey="label" tick={{ fontSize: 12, fill: CHART_INK.secondary }} interval={0} angle={-15} textAnchor="end" height={60} />
+              <YAxis tick={{ fontSize: 12, fill: CHART_INK.secondary }} allowDecimals={false} />
+              <Tooltip
+                contentStyle={CHART_TOOLTIP_STYLE}
+                formatter={(value) => [formatNumber(Number(value)), 'Animais']}
+              />
+              <Bar dataKey="headCount" name="Animais" fill={CHART_BRAND} radius={[4, 4, 0, 0]} maxBarSize={56} />
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartCard>
+
+        <ChartCard title="Valor do estoque por categoria">
+          <ResponsiveContainer width="100%" height={260}>
+            <PieChart>
+              <Pie
+                data={summary}
+                dataKey="totalValue"
+                nameKey="label"
+                innerRadius="45%"
+                outerRadius="80%"
+                paddingAngle={2}
+                label={showDirectLabels ? ({ percent }) => `${Math.round((percent ?? 0) * 100)}%` : false}
+                labelLine={false}
+              >
+                {summary.map((row, index) => (
+                  <Cell key={row.label} fill={CATEGORICAL_COLORS[index % CATEGORICAL_COLORS.length]} />
+                ))}
+              </Pie>
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value) => [formatCurrency(Number(value)), 'Valor']} />
+              <Legend wrapperStyle={{ fontSize: 12, color: CHART_INK.secondary }} />
+            </PieChart>
+          </ResponsiveContainer>
+        </ChartCard>
       </div>
 
       <table style={{ marginBottom: 16 }}>
@@ -291,6 +354,12 @@ function DespesasTab({ farmIds, dateFrom, dateTo }: TabProps) {
   const topCategories = topExpenseCategories(
     filtered.map((row) => ({ category: categoryName(row.expense_categories), amount: row.amount * row.quantity })),
   )
+  const monthly = groupMonthly(
+    filtered,
+    (row) => row.expense_date,
+    (row) => row.amount * row.quantity,
+  )
+  const showDirectLabels = topCategories.length <= 4
 
   return (
     <div>
@@ -324,47 +393,64 @@ function DespesasTab({ farmIds, dateFrom, dateTo }: TabProps) {
       {filtered.length === 0 ? (
         <p className="hint">Nenhuma despesa lançada ainda para esse filtro.</p>
       ) : (
-        <table style={{ marginBottom: 20 }}>
-          <thead>
-            <tr>
-              <th>Descrição</th>
-              <th>Data</th>
-              <th>Categoria</th>
-              <th>Fornecedor</th>
-              <th>Qtde.</th>
-              <th>Valor</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((row) => (
-              <tr key={row.id}>
-                <td>{row.description}</td>
-                <td>{formatDate(row.expense_date)}</td>
-                <td>{categoryName(row.expense_categories) ?? 'Sem categoria'}</td>
-                <td>{row.supplier ?? '—'}</td>
-                <td>{formatNumber(row.quantity)}</td>
-                <td>{formatCurrency(row.amount * row.quantity)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      {topCategories.length > 0 && (
         <>
-          <h3 style={{ color: 'var(--green-700)' }}>Maiores categorias de gasto</h3>
-          <table>
+          <div className="chart-grid">
+            <ChartCard title="Maiores categorias de gasto">
+              <ResponsiveContainer width="100%" height={260}>
+                <PieChart>
+                  <Pie
+                    data={topCategories}
+                    dataKey="total"
+                    nameKey="category"
+                    innerRadius="45%"
+                    outerRadius="80%"
+                    paddingAngle={2}
+                    label={showDirectLabels ? ({ percent }) => `${Math.round((percent ?? 0) * 100)}%` : false}
+                    labelLine={false}
+                  >
+                    {topCategories.map((row, index) => (
+                      <Cell key={row.category} fill={CATEGORICAL_COLORS[index % CATEGORICAL_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value) => [formatCurrency(Number(value)), 'Total']} />
+                  <Legend wrapperStyle={{ fontSize: 12, color: CHART_INK.secondary }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </ChartCard>
+
+            <ChartCard title="Despesas por mês">
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={monthly} barCategoryGap="24%">
+                  <CartesianGrid vertical={false} stroke={CHART_INK.grid} />
+                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: CHART_INK.secondary }} />
+                  <YAxis tick={{ fontSize: 12, fill: CHART_INK.secondary }} tickFormatter={(v) => formatNumber(v)} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value) => [formatCurrency(Number(value)), 'Despesas']} />
+                  <Bar dataKey="value" name="Despesas" fill={CHART_BRAND} radius={[4, 4, 0, 0]} maxBarSize={56} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          </div>
+
+          <table style={{ marginBottom: 20 }}>
             <thead>
               <tr>
+                <th>Descrição</th>
+                <th>Data</th>
                 <th>Categoria</th>
-                <th>Total</th>
+                <th>Fornecedor</th>
+                <th>Qtde.</th>
+                <th>Valor</th>
               </tr>
             </thead>
             <tbody>
-              {topCategories.map((row) => (
-                <tr key={row.category}>
-                  <td>{row.category}</td>
-                  <td>{formatCurrency(row.total)}</td>
+              {filtered.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.description}</td>
+                  <td>{formatDate(row.expense_date)}</td>
+                  <td>{categoryName(row.expense_categories) ?? 'Sem categoria'}</td>
+                  <td>{row.supplier ?? '—'}</td>
+                  <td>{formatNumber(row.quantity)}</td>
+                  <td>{formatCurrency(row.amount * row.quantity)}</td>
                 </tr>
               ))}
             </tbody>
@@ -419,6 +505,17 @@ function VendasTab({ farmIds, dateFrom, dateTo }: TabProps) {
   if (loading) return <p className="hint">Carregando vendas…</p>
   if (errorMsg) return <p className="field-error">{errorMsg}</p>
 
+  const monthlyQuantity = groupMonthly(
+    rows,
+    (row) => row.exit_date,
+    (row) => row.quantity,
+  )
+  const monthlyValue = groupMonthly(
+    rows,
+    (row) => row.exit_date,
+    (row) => row.total_value,
+  )
+
   return (
     <div>
       <div className="form-card" style={{ maxWidth: 320 }}>
@@ -436,38 +533,66 @@ function VendasTab({ farmIds, dateFrom, dateTo }: TabProps) {
       {rows.length === 0 ? (
         <p className="hint">Nenhuma venda lançada ainda para esse filtro.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Data</th>
-              <th>Comprador</th>
-              <th>Qtde.</th>
-              <th>Peso do lote</th>
-              <th>Valor/@</th>
-              <th>Valor total</th>
-              <th>Dias até venda</th>
-              <th>Ganho (@)</th>
-              <th>GMD (@/dia)</th>
-              <th>Valorização</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>{formatDate(row.exit_date)}</td>
-                <td>{row.buyer}</td>
-                <td>{formatNumber(row.quantity)}</td>
-                <td>{formatNumber(row.lot_weight_arrobas, ' @')}</td>
-                <td>{formatCurrency(row.price_per_arroba)}</td>
-                <td>{formatCurrency(row.total_value)}</td>
-                <td>{formatDays(row.period_days)}</td>
-                <td>{formatNumber(row.arroba_gain, ' @')}</td>
-                <td>{formatNumber(row.daily_gain_arrobas)}</td>
-                <td>{formatCurrency(row.gain_value)}</td>
+        <>
+          <div className="chart-grid">
+            <ChartCard title="Animais vendidos por mês">
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={monthlyQuantity} barCategoryGap="24%">
+                  <CartesianGrid vertical={false} stroke={CHART_INK.grid} />
+                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: CHART_INK.secondary }} />
+                  <YAxis tick={{ fontSize: 12, fill: CHART_INK.secondary }} allowDecimals={false} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value) => [formatNumber(Number(value)), 'Animais']} />
+                  <Bar dataKey="value" name="Animais" fill={CHART_BRAND} radius={[4, 4, 0, 0]} maxBarSize={56} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+
+            <ChartCard title="Valor total vendido por mês">
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={monthlyValue} barCategoryGap="24%">
+                  <CartesianGrid vertical={false} stroke={CHART_INK.grid} />
+                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: CHART_INK.secondary }} />
+                  <YAxis tick={{ fontSize: 12, fill: CHART_INK.secondary }} tickFormatter={(v) => formatNumber(v)} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value) => [formatCurrency(Number(value)), 'Valor']} />
+                  <Bar dataKey="value" name="Valor" fill={CATEGORICAL_COLORS[0]} radius={[4, 4, 0, 0]} maxBarSize={56} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Comprador</th>
+                <th>Qtde.</th>
+                <th>Peso do lote</th>
+                <th>Valor/@</th>
+                <th>Valor total</th>
+                <th>Dias até venda</th>
+                <th>Ganho (@)</th>
+                <th>GMD (@/dia)</th>
+                <th>Valorização</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{formatDate(row.exit_date)}</td>
+                  <td>{row.buyer}</td>
+                  <td>{formatNumber(row.quantity)}</td>
+                  <td>{formatNumber(row.lot_weight_arrobas, ' @')}</td>
+                  <td>{formatCurrency(row.price_per_arroba)}</td>
+                  <td>{formatCurrency(row.total_value)}</td>
+                  <td>{formatDays(row.period_days)}</td>
+                  <td>{formatNumber(row.arroba_gain, ' @')}</td>
+                  <td>{formatNumber(row.daily_gain_arrobas)}</td>
+                  <td>{formatCurrency(row.gain_value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </div>
   )
@@ -517,6 +642,17 @@ function EntradasTab({ farmIds, dateFrom, dateTo }: TabProps) {
   if (loading) return <p className="hint">Carregando entradas…</p>
   if (errorMsg) return <p className="field-error">{errorMsg}</p>
 
+  const monthlyQuantity = groupMonthly(
+    rows,
+    (row) => row.entry_date,
+    (row) => row.quantity,
+  )
+  const monthlyValue = groupMonthly(
+    rows,
+    (row) => row.entry_date,
+    (row) => row.total_value,
+  )
+
   return (
     <div>
       <div className="form-card" style={{ maxWidth: 320 }}>
@@ -534,36 +670,64 @@ function EntradasTab({ farmIds, dateFrom, dateTo }: TabProps) {
       {rows.length === 0 ? (
         <p className="hint">Nenhuma entrada lançada ainda para esse filtro.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Data</th>
-              <th>Vendedor</th>
-              <th>Qtde.</th>
-              <th>Peso do lote</th>
-              <th>Valor/@</th>
-              <th>Peso médio/cab.</th>
-              <th>Valor médio/cab.</th>
-              <th>Valor total</th>
-              <th>Identificador do lote</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>{formatDate(row.entry_date)}</td>
-                <td>{row.seller}</td>
-                <td>{formatNumber(row.quantity)}</td>
-                <td>{formatNumber(row.lot_weight_arrobas, ' @')}</td>
-                <td>{formatCurrency(row.price_per_arroba)}</td>
-                <td>{formatNumber(row.avg_weight_per_head_arrobas, ' @')}</td>
-                <td>{formatCurrency(row.avg_value_per_head)}</td>
-                <td>{formatCurrency(row.total_value)}</td>
-                <td>{row.lot_identifier}</td>
+        <>
+          <div className="chart-grid">
+            <ChartCard title="Animais adquiridos por mês">
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={monthlyQuantity} barCategoryGap="24%">
+                  <CartesianGrid vertical={false} stroke={CHART_INK.grid} />
+                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: CHART_INK.secondary }} />
+                  <YAxis tick={{ fontSize: 12, fill: CHART_INK.secondary }} allowDecimals={false} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value) => [formatNumber(Number(value)), 'Animais']} />
+                  <Bar dataKey="value" name="Animais" fill={CHART_BRAND} radius={[4, 4, 0, 0]} maxBarSize={56} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+
+            <ChartCard title="Valor total investido por mês">
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={monthlyValue} barCategoryGap="24%">
+                  <CartesianGrid vertical={false} stroke={CHART_INK.grid} />
+                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: CHART_INK.secondary }} />
+                  <YAxis tick={{ fontSize: 12, fill: CHART_INK.secondary }} tickFormatter={(v) => formatNumber(v)} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(value) => [formatCurrency(Number(value)), 'Valor']} />
+                  <Bar dataKey="value" name="Valor" fill={CATEGORICAL_COLORS[0]} radius={[4, 4, 0, 0]} maxBarSize={56} />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Vendedor</th>
+                <th>Qtde.</th>
+                <th>Peso do lote</th>
+                <th>Valor/@</th>
+                <th>Peso médio/cab.</th>
+                <th>Valor médio/cab.</th>
+                <th>Valor total</th>
+                <th>Identificador do lote</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>{formatDate(row.entry_date)}</td>
+                  <td>{row.seller}</td>
+                  <td>{formatNumber(row.quantity)}</td>
+                  <td>{formatNumber(row.lot_weight_arrobas, ' @')}</td>
+                  <td>{formatCurrency(row.price_per_arroba)}</td>
+                  <td>{formatNumber(row.avg_weight_per_head_arrobas, ' @')}</td>
+                  <td>{formatCurrency(row.avg_value_per_head)}</td>
+                  <td>{formatCurrency(row.total_value)}</td>
+                  <td>{row.lot_identifier}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </div>
   )
