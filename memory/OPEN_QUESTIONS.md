@@ -11,7 +11,11 @@
   outros usuários, ou só os próprios. Implementação atual: **admin pode editar/excluir qualquer lançamento
   das fazendas que administra; usuário comum só edita/exclui os próprios lançamentos recentes** (a definir
   prazo, se houver). **A validar** com o usuário.
-- **Conta de administrador inicial**: alguém precisa existir como primeiro admin antes de qualquer outro
-  usuário poder ser criado (já que a criação de usuário é uma ação só de admin). A execução vai criar essa
-  conta inicial manualmente no Supabase/Edge Function e entregar usuário+senha ao usuário para troca
-  imediata. **A validar**: usuário e senha iniciais desejados.
+- **Conta de administrador inicial**: criada diretamente no Supabase. Usuário: `admin`. Senha inicial
+  gerada aleatoriamente e entregue ao usuário fora deste arquivo (nunca em texto puro em repositório
+  público). **A validar**: trocar a senha pelo próprio app (aba "Minha conta") no primeiro acesso.
+- **Fluxos não clicados manualmente nesta sessão**: Despesas, Vendas, Pesagem de estoque (+ busca
+  automática de preço), e "Adicionar à Tela de Início" em um Android/iPhone real. O código foi revisado e
+  testado por tipo (`npm test`), e o fluxo de Aquisição foi validado ponta a ponta no site publicado
+  (incluindo o dashboard refletindo o lançamento), mas os demais ainda não tiveram um clique manual completo
+  nesta sessão. **A validar**: usuário testar esses fluxos e reportar qualquer comportamento inesperado.

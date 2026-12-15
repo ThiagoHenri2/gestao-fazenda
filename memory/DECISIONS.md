@@ -27,3 +27,17 @@ MVP enxuto — ver `OPEN_QUESTIONS.md` se o usuário quiser evoluir isso depois.
 Decisão: `weight_categories.price_source` guarda `manual` ou `auto`; botão de busca chama Edge Function que
 tenta uma fonte de mercado e, se falhar, não bloqueia — o campo manual continua editável e é a fonte de
 verdade. A fonte exata de busca automática é um risco técnico a resolver na execução (ver OPEN_QUESTIONS).
+
+## 2026-12-15 — Chave pública do frontend: publishable key (não a anon key legada)
+Decisão: `VITE_SUPABASE_ANON_KEY` recebeu a nova *publishable key* (`sb_publishable_...`), não a chave
+`anon` legada. `@supabase/supabase-js@2.57` aceita as duas da mesma forma no cliente.
+Motivo: a Supabase vai aposentar as chaves legadas em 2027; como o projeto foi criado já no novo sistema de
+chaves, não há motivo para usar a legada.
+
+## 2026-12-15 — Grants explícitos de schema além das migrations/RLS
+Decisão: além de `enable row level security` + as policies, foi preciso rodar `grant`/`alter default
+privileges` em `public` para `authenticated` e `service_role` (select/insert/update/delete nas tabelas,
+usage/select nas sequences). Qualquer tabela nova criada via SQL Editor (fora do fluxo supabase CLI/dashboard
+table editor) deve repetir isso, ou o PostgREST responde `42501 permission denied`.
+Motivo: tabelas criadas via SQL Editor não herdam os grants automáticos que o CLI/dashboard aplicam por
+padrão em projetos novos.
