@@ -32,8 +32,13 @@ create table if not exists public.cattle_purchases (
   quantity integer not null check (quantity > 0),
   lot_weight_arrobas numeric not null check (lot_weight_arrobas > 0),
   price_per_arroba numeric not null check (price_per_arroba > 0),
+  -- entry_date::text não é immutable (depende de DateStyle), por isso montamos o ISO (AAAA-MM-DD) via extract/lpad
   lot_identifier text generated always as (
-    seller || '-' || entry_date::text || '-' || quantity::text || '-' || lot_weight_arrobas::text
+    seller || '-' ||
+    lpad(extract(year from entry_date)::int::text, 4, '0') || '-' ||
+    lpad(extract(month from entry_date)::int::text, 2, '0') || '-' ||
+    lpad(extract(day from entry_date)::int::text, 2, '0') || '-' ||
+    quantity::text || '-' || lot_weight_arrobas::text
   ) stored,
   avg_weight_per_head_arrobas numeric not null,
   avg_value_per_head numeric not null,
